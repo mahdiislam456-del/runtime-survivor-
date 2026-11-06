@@ -1,0 +1,6 @@
+{
+  "name": "Runtime-Survivor: Sandboxed Algorithmic Gladiator Arena",
+  "description": "A real-time cyberpunk gladiator arena powered by a safe code execution sandbox where optimizing algorithmic time complexity neutralizes corrupted threat vectors.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
