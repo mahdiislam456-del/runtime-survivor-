@@ -272,7 +272,10 @@ export default function App() {
 
     const challengeStartedAt = challengeStartedAtRef.current;
     const runGeneration = runGenerationRef.current;
-    if (isGameOverRef.current) return;
+    if (isGameOverRef.current) {
+      setTerminalLogs('> DEPLOY BLOCKED: Restart the run before deploying a patch.');
+      return;
+    }
     if (isManuallyPausedRef.current) {
       setTerminalLogs('> DEPLOY BLOCKED: Resume the arena before deploying a patch.');
       return;

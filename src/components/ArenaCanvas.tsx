@@ -546,6 +546,28 @@ function drawThreatSprite(
     ctx.fill();
   }
 
+  ctx.save();
+  ctx.rotate(-phase * 0.32);
+  ctx.globalAlpha = 0.58;
+  ctx.strokeStyle = enemy.color;
+  ctx.lineWidth = Math.max(0.8, radius * 0.035);
+  ctx.setLineDash([radius * 0.2, radius * 0.12]);
+  ctx.lineDashOffset = -phase * radius * 0.55;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, radius * 1.14, radius * 0.78, Math.PI * 0.06, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.shadowColor = enemy.color;
+  ctx.shadowBlur = 7;
+  ctx.fillStyle = '#f8fafc';
+  for (let node = 0; node < 2; node++) {
+    const angle = phase * 1.4 + node * Math.PI;
+    ctx.beginPath();
+    ctx.arc(Math.cos(angle) * radius * 1.14, Math.sin(angle) * radius * 0.78, Math.max(1.2, radius * 0.065), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
   const hitFlash = enemy.hitFlashUntil ? Math.max(0, (enemy.hitFlashUntil - time) / 180) : 0;
   if (hitFlash > 0) {
     const impactX = enemy.hitImpactX ?? -radius * 0.6;
@@ -1329,6 +1351,30 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.save();
         ctx.translate(enemy.x, enemy.y);
 
+        const trailLength = 12 + Math.min(12, enemy.speed * 5);
+        const trailGradient = ctx.createLinearGradient(enemy.radius * 0.45, 0, enemy.radius + trailLength, 0);
+        trailGradient.addColorStop(0, enemy.color);
+        trailGradient.addColorStop(1, 'rgba(15, 23, 42, 0)');
+        ctx.save();
+        ctx.globalAlpha = 0.65;
+        ctx.strokeStyle = trailGradient;
+        ctx.lineWidth = Math.max(1.2, enemy.radius * 0.075);
+        ctx.lineCap = 'round';
+        for (let stream = -1; stream <= 1; stream++) {
+          const offset = stream * enemy.radius * 0.28;
+          const wave = Math.sin(time * 0.009 + stream) * enemy.radius * 0.08;
+          ctx.beginPath();
+          ctx.moveTo(enemy.radius * 0.55, offset);
+          ctx.quadraticCurveTo(
+            enemy.radius * 0.95,
+            offset + wave,
+            enemy.radius + trailLength,
+            offset + wave * 1.5
+          );
+          ctx.stroke();
+        }
+        ctx.restore();
+
         // Danger pulsing aura
         const pulse = Math.sin(time * 0.006) * 4;
         const auraGrad = ctx.createRadialGradient(0, 0, enemy.radius * 0.4, 0, 0, enemy.radius + 8 + pulse);
@@ -1342,17 +1388,41 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         drawThreatSprite(ctx, enemy, currentWave, time);
 
         // Health meter over enemy
+        const healthRatio = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
         const barW = enemy.radius * 2;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
-        ctx.fillRect(-barW / 2, -enemy.radius - 14, barW, 4);
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(-barW / 2, -enemy.radius - 14, barW * (enemy.hp / enemy.maxHp), 4);
+        const barY = -enemy.radius - 14;
+        const healthColor = healthRatio > 0.55 ? '#34d399' : healthRatio > 0.25 ? '#fbbf24' : '#fb7185';
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.92)';
+        ctx.fillRect(-barW / 2, barY, barW, 5);
+        ctx.strokeStyle = enemy.color;
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(-barW / 2, barY, barW, 5);
+        ctx.fillStyle = healthColor;
+        ctx.shadowColor = healthColor;
+        ctx.shadowBlur = 5;
+        ctx.fillRect(-barW / 2 + 1, barY + 1, (barW - 2) * healthRatio, 3);
+        ctx.shadowBlur = 0;
+        for (let segment = 1; segment < 6; segment++) {
+          const x = -barW / 2 + barW * segment / 6;
+          ctx.strokeStyle = 'rgba(2, 6, 23, 0.75)';
+          ctx.beginPath();
+          ctx.moveTo(x, barY);
+          ctx.lineTo(x, barY + 5);
+          ctx.stroke();
+        }
 
-        // Enemy label
-        ctx.fillStyle = '#cbd5e1';
-        ctx.font = '9px "JetBrains Mono", monospace';
+        const label = enemy.name.split(' ')[0].toUpperCase();
+        ctx.font = 'bold 7px "JetBrains Mono", monospace';
+        const labelWidth = Math.max(40, ctx.measureText(label).width + 12);
+        const labelY = -enemy.radius - 29;
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+        ctx.fillRect(-labelWidth / 2, labelY, labelWidth, 11);
+        ctx.strokeStyle = enemy.color;
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(-labelWidth / 2, labelY, labelWidth, 11);
+        ctx.fillStyle = enemy.isBoss ? '#fde68a' : '#e2e8f0';
         ctx.textAlign = 'center';
-        ctx.fillText(enemy.name.split(' ')[0], 0, -enemy.radius - 18);
+        ctx.fillText(label, 0, labelY + 8);
         if (enemy.isBoss) {
           const actionLabel = redLineTriggeredIdsRef.current.has(enemy.id)
             ? 'STRAIGHT · PASSING'
