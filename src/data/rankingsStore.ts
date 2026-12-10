@@ -1,3 +1,9 @@
+// =============================================================================
+// Runtime Survivor: Sandboxed Algorithmic Gladiator Arena
+// Authors: Mahdi Islam Chowdhury (241-115-150) and Syed Arfat Mahi (241-115-140)
+// Metropolitan University, Department of Computer Science and Engineering
+// File: src/data/rankingsStore.ts
+// =============================================================================
 // Persistent mock data store for Global Survivor Rankings
 export interface RankingEntry {
   id: string;

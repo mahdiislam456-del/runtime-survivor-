@@ -1,3 +1,9 @@
+// =============================================================================
+// Runtime Survivor: Sandboxed Algorithmic Gladiator Arena
+// Authors: Mahdi Islam Chowdhury (241-115-150) and Syed Arfat Mahi (241-115-140)
+// Metropolitan University, Department of Computer Science and Engineering
+// File: src/components/GlobalSurvivorRankings.tsx
+// =============================================================================
 import React, { useState, useEffect } from 'react';
 import { Trophy, Medal, Award, Flame, Filter, UserCheck, RefreshCw, X, Send } from 'lucide-react';
 import { rankingsStore, RankingEntry } from '../data/rankingsStore.ts';
@@ -73,7 +79,7 @@ export const GlobalSurvivorRankings: React.FC<GlobalSurvivorRankingsProps> = ({
   const playerEntry = rankings.find((r) => r.isCurrentPlayer);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
       <div className="relative w-full max-w-4xl rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-950">
@@ -225,7 +231,7 @@ export const GlobalSurvivorRankings: React.FC<GlobalSurvivorRankingsProps> = ({
                   : 'border-slate-800 text-slate-400 hover:text-slate-200'
               }`}
             >
-              Wave 5
+              Wave 5+
             </button>
           </div>
         </div>

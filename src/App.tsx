@@ -1,7 +1,14 @@
+// =============================================================================
+// Runtime Survivor: Sandboxed Algorithmic Gladiator Arena
+// Authors: Mahdi Islam Chowdhury (241-115-150) and Syed Arfat Mahi (241-115-140)
+// Metropolitan University, Department of Computer Science and Engineering
+// File: src/App.tsx
+// =============================================================================
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Volume2, VolumeX, RotateCcw, Shield, Layers, HelpCircle, Activity, Sparkles, Terminal, Trophy, Medal } from 'lucide-react';
+import { Volume2, VolumeX, Music2, RotateCcw, Shield, Layers, HelpCircle, Activity, Sparkles, Terminal, Trophy, Medal } from 'lucide-react';
 import { ArenaCanvas } from './components/ArenaCanvas.tsx';
 import { CodeEditorPanel } from './components/CodeEditorPanel.tsx';
+import { EyeControlPanel } from './components/EyeControlPanel.tsx';
 import { ComplexityModal } from './components/ComplexityModal.tsx';
 import { WaveSelectModal } from './components/WaveSelectModal.tsx';
 import { VictoryModal } from './components/VictoryModal.tsx';
@@ -10,6 +17,8 @@ import { CHALLENGES, Challenge } from './data/challenges.ts';
 import { sound } from './utils/sound.ts';
 import { runClientJsCode, ClientRunResult } from './utils/clientRunner.ts';
 import { rankingsStore, RankingEntry } from './data/rankingsStore.ts';
+import { getLanguageLabel, isRunnableLanguage, LanguageId } from './data/languages.ts';
+import type { GazeDirection } from './utils/eyeControl.ts';
 
 interface ComplexityCriticResult {
   status: 'Success' | 'Inefficient';
@@ -32,19 +41,86 @@ function isComplexityCriticResult(value: unknown): value is ComplexityCriticResu
   );
 }
 
+const AUTO_PILOT_DURATION_MS = 10 * 60 * 1000;
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 export default function App() {
   const [currentWave, setCurrentWave] = useState<number>(1);
+  const [transitionFromWave, setTransitionFromWave] = useState<number | null>(null);
   const [currentChallenge, setCurrentChallenge] = useState<Challenge>(CHALLENGES.wave_1_sorting);
-  const [selectedLanguage, setSelectedLanguage] = useState<'python' | 'javascript' | 'cpp'>('python');
+  const [selectedLanguage, setSelectedLanguage] = useState<LanguageId>('python');
   const [difficulty, setDifficulty] = useState<'easy' | 'normal' | 'nightmare'>('normal');
+  const [autoPilotEnabled, setAutoPilotEnabled] = useState(false);
+  const [autoPilotLocked, setAutoPilotLocked] = useState(false);
+  const [autoPilotSecondsRemaining, setAutoPilotSecondsRemaining] = useState(AUTO_PILOT_DURATION_MS / 1000);
+  const [eyeControlEnabled, setEyeControlEnabled] = useState(false);
+  const [eyeMovement, setEyeMovement] = useState<{ direction: GazeDirection; sequence: number }>({
+    direction: 'CENTER',
+    sequence: 0
+  });
+  const [eyeFireSignal, setEyeFireSignal] = useState(0);
   const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [isManuallyPaused, setIsManuallyPaused] = useState<boolean>(false);
+  const [isGameOver, setIsGameOver] = useState<boolean>(false);
   const [gameStatusText, setGameStatusText] = useState<string>('Grid Operational');
   const [score, setScore] = useState<number>(0);
   const [combo, setCombo] = useState<number>(1);
   const [patchesDeployed, setPatchesDeployed] = useState<number>(0);
   const [laserTriggerSignal, setLaserTriggerSignal] = useState<number>(0);
   const [isMuted, setIsMuted] = useState<boolean>(sound.getMuted());
+  const [isBackgroundMusicEnabled, setIsBackgroundMusicEnabled] = useState(false);
   const waveTransitionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const challengeStartedAtRef = useRef<number>(performance.now());
+  const isGameOverRef = useRef<boolean>(false);
+  const isManuallyPausedRef = useRef<boolean>(false);
+  const runGenerationRef = useRef<number>(0);
+  const clearedWaveRef = useRef<number | null>(null);
+  const autoPilotRemainingMsRef = useRef(AUTO_PILOT_DURATION_MS);
+  const eyeMovementSequenceRef = useRef(0);
+
+  const resetAutoPilotForWave = () => {
+    autoPilotRemainingMsRef.current = AUTO_PILOT_DURATION_MS;
+    setAutoPilotSecondsRemaining(AUTO_PILOT_DURATION_MS / 1000);
+    setAutoPilotLocked(false);
+    setAutoPilotEnabled(false);
+  };
+
+  useEffect(() => {
+    let lastTick = performance.now();
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      const elapsed = now - lastTick;
+      lastTick = now;
+      if (!autoPilotEnabled || isPaused || isGameOver) return;
+
+      autoPilotRemainingMsRef.current = Math.max(0, autoPilotRemainingMsRef.current - elapsed);
+      const remainingSeconds = Math.ceil(autoPilotRemainingMsRef.current / 1000);
+      setAutoPilotSecondsRemaining(remainingSeconds);
+      if (autoPilotRemainingMsRef.current === 0) {
+        setAutoPilotEnabled(false);
+        setAutoPilotLocked(true);
+        setTerminalLogs((previous) =>
+          `${previous}\n\n> A* AUTO-PILOT TIME EXPIRED: 10-minute allowance used for this wave. It will unlock on the next wave.`
+        );
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [autoPilotEnabled, isPaused, isGameOver]);
+
+  useEffect(() => {
+    if ((autoPilotEnabled || isPaused || isGameOver) && eyeControlEnabled) {
+      setEyeControlEnabled(false);
+    }
+  }, [autoPilotEnabled, eyeControlEnabled, isGameOver, isPaused]);
 
   // Terminal & compilation state
   const [isCompiling, setIsCompiling] = useState<boolean>(false);
@@ -80,13 +156,37 @@ export default function App() {
     if (waveTransitionTimeoutRef.current) {
       clearTimeout(waveTransitionTimeoutRef.current);
     }
+    sound.setBackgroundMusicEnabled(false);
   }, []);
+
+  useEffect(() => {
+    sound.setBackgroundMusicWave(currentWave);
+  }, [currentWave]);
 
   // Audio mute toggle
   const handleToggleMute = () => {
     const muted = sound.toggleMute();
     setIsMuted(muted);
   };
+
+  const handleToggleBackgroundMusic = () => {
+    const enabled = sound.setBackgroundMusicEnabled(!isBackgroundMusicEnabled, currentWave);
+    setIsBackgroundMusicEnabled(enabled);
+  };
+
+  const handleEyeMove = useCallback((direction: GazeDirection) => {
+    if (!eyeControlEnabled || autoPilotEnabled || isPaused || isGameOver) return;
+    eyeMovementSequenceRef.current += 1;
+    setEyeMovement({
+      direction,
+      sequence: eyeMovementSequenceRef.current
+    });
+  }, [autoPilotEnabled, eyeControlEnabled, isGameOver, isPaused]);
+
+  const handleEyeFire = useCallback(() => {
+    if (!eyeControlEnabled || autoPilotEnabled || isPaused || isGameOver) return;
+    setEyeFireSignal((signal) => signal + 1);
+  }, [autoPilotEnabled, eyeControlEnabled, isGameOver, isPaused]);
 
   // Trigger bottleneck intervention from arena canvas
   const handleTriggerIntervention = useCallback(() => {
@@ -98,15 +198,49 @@ export default function App() {
     );
   }, [currentChallenge]);
 
-  // Restart arena simulation
-  const handleRestartRun = () => {
+  const handleThreatsDuplicated = useCallback((count: number) => {
+    sound.playAlarmPulse();
+    setGameStatusText('Unknown threat duplicates detected');
+    setTerminalLogs((prev) =>
+      `${prev}\n\n[RED LINE BREACH] ${count} unknown threat${count === 1 ? '' : 's'} spawned at randomized positions. Dodge and deploy a verified patch.`
+    );
+  }, []);
+
+  const handleGameOver = useCallback(() => {
+    if (isGameOverRef.current) return;
+    isGameOverRef.current = true;
     if (waveTransitionTimeoutRef.current) {
       clearTimeout(waveTransitionTimeoutRef.current);
       waveTransitionTimeoutRef.current = null;
     }
+    setIsGameOver(true);
+    setIsPaused(true);
+    setIsCompiling(false);
+    setGameStatusText('AUTOMATON DESTROYED');
+    sound.playErrorBuzzer();
+    setTerminalLogs((prev) => `${prev}\n\n> GAME OVER: A threat collided with the automaton.`);
+  }, []);
+
+  // Restart arena simulation
+  const handleRestartRun = () => {
+    runGenerationRef.current++;
+    clearedWaveRef.current = null;
+    if (waveTransitionTimeoutRef.current) {
+      clearTimeout(waveTransitionTimeoutRef.current);
+      waveTransitionTimeoutRef.current = null;
+    }
+    setTransitionFromWave(null);
     setCurrentWave(1);
+    resetAutoPilotForWave();
+    setEyeControlEnabled(false);
     setCurrentChallenge(CHALLENGES.wave_1_sorting);
+    challengeStartedAtRef.current = performance.now();
+    isGameOverRef.current = false;
+    setIsGameOver(false);
+    setIsCompiling(false);
     setIsPaused(false);
+    isManuallyPausedRef.current = false;
+    setIsManuallyPaused(false);
     setGameStatusText('Grid Operational');
     setScore(0);
     setCombo(1);
@@ -121,6 +255,28 @@ export default function App() {
 
   // Compile and deploy code patch to the live arena
   const handleDeployPatch = async (sourceCode: string, lang: string) => {
+    if (!isRunnableLanguage(lang)) {
+      const error = `${getLanguageLabel(lang)} is available in the editor, but no sandbox runner is configured for it yet. Select Python 3, JavaScript, or C++ to execute this challenge.`;
+      setLastResult({
+        status: 'Compilation Error',
+        error,
+        avg_time_ms: 0,
+        complexity_tier: 'N/A',
+        passedCount: 0,
+        totalCount: currentChallenge.testCases.length,
+        testDetails: []
+      });
+      setTerminalLogs(`> EXECUTION UNAVAILABLE\n> ${error}`);
+      return;
+    }
+
+    const challengeStartedAt = challengeStartedAtRef.current;
+    const runGeneration = runGenerationRef.current;
+    if (isGameOverRef.current) return;
+    if (isManuallyPausedRef.current) {
+      setTerminalLogs('> DEPLOY BLOCKED: Resume the arena before deploying a patch.');
+      return;
+    }
     setIsCompiling(true);
     setTerminalLogs(`> Initializing sandbox compiler for ${lang.toUpperCase()}...\n> Running strict constraint suite against ${currentChallenge.testCases.length} automated test vectors...`);
 
@@ -128,7 +284,7 @@ export default function App() {
 
     try {
       // 1. Try real server sandbox endpoint with dynamic difficulty timeout strictness
-      const response = await fetch('/api/compile', {
+      const response = await fetchWithTimeout('/api/compile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -137,7 +293,7 @@ export default function App() {
           sourceCode,
           difficulty
         })
-      });
+      }, 30_000);
 
       if (response.ok) {
         result = await response.json();
@@ -151,10 +307,10 @@ export default function App() {
       if (lang === 'javascript' || lang === 'js') {
         result = runClientJsCode(currentChallenge, sourceCode, difficulty);
       } else {
-        // Fallback for non-JS if server is unreachable
+        // Fallback for non-JS when the server is unreachable or times out
         result = {
           status: 'Compilation Error',
-          error: `Sandbox backend service is booting. Switch to JavaScript tab for instant in-browser sandbox verification.`,
+          error: 'Sandbox backend is unavailable or did not respond within 30 seconds. Switch to JavaScript for in-browser verification.',
           avg_time_ms: 0,
           complexity_tier: 'N/A',
           passedCount: 0,
@@ -169,7 +325,7 @@ export default function App() {
     if (result.status === 'Success') {
       setTerminalLogs('> Sandbox tests passed.\n> AI complexity critic is auditing the submitted algorithm...');
       try {
-        const response = await fetch('/api/compile-and-critic', {
+        const response = await fetchWithTimeout('/api/compile-and-critic', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -177,7 +333,7 @@ export default function App() {
             language: lang,
             sourceCode
           })
-        });
+        }, 15_000);
 
         if (response.ok) {
           const evaluation: unknown = await response.json();
@@ -204,13 +360,24 @@ export default function App() {
       }
     }
 
+    if (isGameOverRef.current || runGeneration !== runGenerationRef.current) return;
+
     setIsCompiling(false);
     setLastResult(result);
+    if (isManuallyPausedRef.current) {
+      setTerminalLogs('> DEPLOY CANCELED: The arena was manually paused during compilation. Resume before deploying.');
+      return;
+    }
 
     if (result.status === 'Success') {
+      if (clearedWaveRef.current === currentWave) return;
+      clearedWaveRef.current = currentWave;
       sound.playSuccessChime();
       const diffMult = difficulty === 'nightmare' ? 3.0 : difficulty === 'normal' ? 1.5 : 1.0;
-      const points = Math.round(1000 * currentWave * combo * diffMult);
+      const basePoints = Math.round(1000 * currentWave * combo * diffMult);
+      const killTimeSeconds = Math.max(0, (performance.now() - challengeStartedAt) / 1000);
+      const speedBonus = Math.round(basePoints / (1 + killTimeSeconds / 30));
+      const points = basePoints + speedBonus;
       const newScore = score + points;
       const newPatches = patchesDeployed + 1;
       setScore(newScore);
@@ -229,7 +396,7 @@ export default function App() {
       setTopRankingsPreview(rankingsStore.getRankings().slice(0, 3));
 
       setTerminalLogs(
-        `> COMPILATION SUCCESS!\n> All ${result.passedCount}/${result.totalCount} test vectors verified.\n> Empirical Latency: ${result.avg_time_ms}ms\n> Validated Asymptotic Tier: ${result.complexity_tier}\n${criticReport ? `${criticReport}\n` : ''}${criticNotice ? `${criticNotice}\n` : ''}> Deploying patch to Automaton energy matrix...\n> THREAT VAPORIZED! Score +${points.toLocaleString()} pts`
+        `> COMPILATION SUCCESS!\n> All ${result.passedCount}/${result.totalCount} test vectors verified.\n> Empirical Latency: ${result.avg_time_ms}ms\n> Validated Asymptotic Tier: ${result.complexity_tier}\n${criticReport ? `${criticReport}\n` : ''}${criticNotice ? `${criticNotice}\n` : ''}> Deploying patch to Automaton energy matrix...\n> Threat neutralization time: ${killTimeSeconds.toFixed(1)}s · Speed bonus: +${speedBonus.toLocaleString()} pts\n> THREAT VAPORIZED! Score +${points.toLocaleString()} pts`
       );
 
       // Trigger robot laser blast & unpause
@@ -244,7 +411,7 @@ export default function App() {
       }
       waveTransitionTimeoutRef.current = setTimeout(() => {
         waveTransitionTimeoutRef.current = null;
-        if (currentWave < 5) {
+        if (Object.values(CHALLENGES).some((challenge) => challenge.wave === currentWave + 1)) {
           const nextWave = currentWave + 1;
           const nextChallenge = Object.values(CHALLENGES).find((challenge) => challenge.wave === nextWave);
           if (!nextChallenge) {
@@ -253,12 +420,17 @@ export default function App() {
             return;
           }
 
+          setTransitionFromWave(currentWave);
           setCurrentWave(nextWave);
+          resetAutoPilotForWave();
           setCurrentChallenge(nextChallenge);
+          challengeStartedAtRef.current = performance.now();
+          clearedWaveRef.current = null;
           setIsPaused(false);
           setGameStatusText(`Wave ${nextWave} active · Threat approaching`);
           setTerminalLogs((prev) => prev + `\n\n> Wave ${nextWave} active: ${nextChallenge.title}\n> Threat approaching. Prepare the next patch.`);
         } else {
+          sound.playVictoryFanfare();
           setIsVictoryModalOpen(true);
         }
       }, 750);
@@ -272,6 +444,21 @@ export default function App() {
 
   // Run test harness only (without unpausing arena)
   const handleRunTestOnly = async (sourceCode: string, lang: string) => {
+    if (!isRunnableLanguage(lang)) {
+      const error = `${getLanguageLabel(lang)} is available in the editor, but no sandbox runner is configured for it yet. Select Python 3, JavaScript, or C++ to execute this challenge.`;
+      setLastResult({
+        status: 'Compilation Error',
+        error,
+        avg_time_ms: 0,
+        complexity_tier: 'N/A',
+        passedCount: 0,
+        totalCount: currentChallenge.testCases.length,
+        testDetails: []
+      });
+      setTerminalLogs(`> EXECUTION UNAVAILABLE\n> ${error}`);
+      return;
+    }
+
     setIsCompiling(true);
     setTerminalLogs(`> Running sandbox verification for ${lang.toUpperCase()}...`);
 
@@ -284,7 +471,8 @@ export default function App() {
           taskId: currentChallenge.id,
           language: lang,
           sourceCode,
-          difficulty
+          difficulty,
+          runOnly: true
         })
       });
       if (response.ok) {
@@ -328,6 +516,13 @@ export default function App() {
 
   // Run empirical benchmark over N sizes
   const handleRunBenchmark = async (sourceCode: string, lang: string) => {
+    if (!isRunnableLanguage(lang)) {
+      const error = `${getLanguageLabel(lang)} is available in the editor, but no benchmark runner is configured for it yet. Select Python 3, JavaScript, or C++.`;
+      setBenchmarkData(null);
+      setTerminalLogs(`> BENCHMARK UNAVAILABLE\n> ${error}`);
+      return;
+    }
+
     setIsCompiling(true);
     setTerminalLogs(`> Running empirical Big-O scale profiler for ${currentChallenge.title}...`);
 
@@ -414,19 +609,31 @@ export default function App() {
 
           <button
             onClick={handleToggleMute}
+            title="Toggle sound effects"
             className="hover:text-slate-100 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
           >
             {isMuted ? (
               <>
                 <VolumeX className="w-3.5 h-3.5 text-red-400" />
-                <span>Audio Muted</span>
+                <span>Effects Muted</span>
               </>
             ) : (
               <>
                 <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Audio Active</span>
+                <span>Effects Active</span>
               </>
             )}
+          </button>
+
+          <button
+            onClick={handleToggleBackgroundMusic}
+            aria-label={isBackgroundMusicEnabled ? 'Turn wave background music off' : 'Turn wave background music on'}
+            aria-pressed={isBackgroundMusicEnabled}
+            title="Toggle wave-specific background music only"
+            className="hover:text-slate-100 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
+          >
+            <Music2 className={`w-3.5 h-3.5 ${isBackgroundMusicEnabled ? 'text-cyan-300' : 'text-slate-500'}`} />
+            <span>{isBackgroundMusicEnabled ? 'Music On' : 'Music Off'}</span>
           </button>
         </nav>
 
@@ -448,16 +655,27 @@ export default function App() {
         <div className="p-4 rounded-xl border border-slate-800 bg-slate-900/60 flex flex-wrap items-center justify-between gap-4 text-xs font-mono">
           {/* Wave Stepper */}
           <div className="flex items-center gap-2">
-            {[1, 2, 3, 4, 5].map((w) => (
+            {[1, 2, 3, 4, 5, 6].map((w) => (
               <button
                 key={w}
                 onClick={() => {
+                  runGenerationRef.current++;
                   if (waveTransitionTimeoutRef.current) {
                     clearTimeout(waveTransitionTimeoutRef.current);
                     waveTransitionTimeoutRef.current = null;
                   }
+                  setTransitionFromWave(currentWave);
                   setCurrentWave(w);
+                  resetAutoPilotForWave();
+                  challengeStartedAtRef.current = performance.now();
+                  clearedWaveRef.current = null;
+                  isGameOverRef.current = false;
+                  setIsGameOver(false);
+                  setIsCompiling(false);
                   setIsPaused(false);
+                  isManuallyPausedRef.current = false;
+                  setIsManuallyPaused(false);
+                  setGameStatusText(`Wave ${w} active · Threat approaching`);
                 }}
                 className={`px-3 py-1.5 rounded-lg border transition-colors flex items-center gap-1.5 ${
                   currentWave === w
@@ -490,25 +708,25 @@ export default function App() {
               </button>
               <button
                 onClick={() => setDifficulty('normal')}
-                title="Normal: 1.0x Threat Speed, Standard Timeout, 1.5x Score"
+                title="Normal: 1.2x Threat Speed, Standard Timeout, 1.5x Score"
                 className={`px-2.5 py-1 rounded text-xs transition-colors ${
                   difficulty === 'normal'
                     ? 'bg-slate-800 text-emerald-400 font-semibold shadow-sm'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Normal (1.0x)
+                Normal (1.2x)
               </button>
               <button
                 onClick={() => setDifficulty('nightmare')}
-                title="Nightmare: 1.85x Threat Speed, Strict 1.25x Execution Deadline, 3.0x Score"
+                title="Nightmare: 1.55x Threat Speed, Strict 1.25x Execution Deadline, 3.0x Score"
                 className={`px-2.5 py-1 rounded text-xs transition-colors ${
                   difficulty === 'nightmare'
                     ? 'bg-red-950/80 border border-red-500/40 text-red-300 font-bold shadow-sm'
                     : 'text-slate-400 hover:text-red-400'
                 }`}
               >
-                Nightmare (1.85x)
+                Nightmare (1.55x)
               </button>
             </div>
           </div>
@@ -539,14 +757,21 @@ export default function App() {
           {/* Left Column (5 Cols): Interactive 2D Arena Canvas & Tactical Grid */}
           <div className="lg:col-span-5 flex flex-col gap-4">
             <ArenaCanvas
+              key={runGenerationRef.current}
               currentWave={currentWave}
+              transitionFromWave={transitionFromWave}
               difficulty={difficulty}
+              autoPilotEnabled={autoPilotEnabled}
               isPaused={isPaused}
-              onTriggerIntervention={handleTriggerIntervention}
+              gameOver={isGameOver}
+              onThreatsDuplicated={handleThreatsDuplicated}
+              onGameOver={handleGameOver}
               gameStatusText={gameStatusText}
               score={score}
               combo={combo}
               laserTriggerSignal={laserTriggerSignal}
+              eyeMovement={eyeMovement}
+              eyeFireSignal={eyeFireSignal}
             />
 
             {/* Arena Tactical Panel */}
@@ -560,15 +785,37 @@ export default function App() {
               </div>
 
               <div className="text-xs text-slate-400 leading-relaxed">
-                When sensor anomalies or threat clusters cross the 150m alert boundary, the game engine halts to prevent core overload.
-                Deploying a patch that satisfies <span className="text-emerald-300 font-mono font-medium">{currentChallenge.targetComplexity}</span> time complexity discharges the automaton&apos;s beam cannons and resumes the run.
+                Enemies scale to two on Wave 2 and three on Wave 3 onward. In Waves 1–6, enemies predict one intercept when crossing the red line, then continue past instead of homing in. Wave 5 starts with two bosses and Wave 6 with three; every red-line crossing creates another enemy continuously. Move the automaton up, down, left, and right while staying on the safe side of the red line.
+                Wave 5 enemies are large, while Wave 6 enemies are slightly larger. Their speed is 25% lower and increases by 0.15× each active minute. Move the robot into an enemy's lane before firing an EMP projectile; a miss still uses one bullet. Each enemy shrinks with every hit and is destroyed after five hits, then a replacement appears even if it did not cross the red line. Red-line duplication remains unchanged for each wave. There are 200 bullets; a successful patch deployment reloads them and hits enemies at any position. Auto-Pilot dodges in all four directions for up to ten active minutes per wave and resets when a new wave is selected.
+                Deploy a patch that meets <span className="text-emerald-300 font-mono font-medium">{currentChallenge.targetComplexity}</span> and the laser clears the wave. Faster clears earn more points.
               </div>
 
               <div className="flex items-center gap-2 pt-1 border-t border-slate-800/80">
                 <button
+                  type="button"
+                  aria-pressed={autoPilotEnabled}
+                  disabled={autoPilotLocked || isGameOver}
+                  title={autoPilotLocked
+                    ? 'Auto-Pilot is used up for this wave. It unlocks on the next wave.'
+                    : `Auto-Pilot time remaining: ${Math.floor(autoPilotSecondsRemaining / 60)}:${String(autoPilotSecondsRemaining % 60).padStart(2, '0')}`}
+                  onClick={() => setAutoPilotEnabled((enabled) => !enabled)}
+                  className={`px-3 py-1.5 text-xs font-mono rounded border transition-colors ${
+                    autoPilotEnabled
+                      ? 'bg-cyan-950/60 border-cyan-700 text-cyan-200'
+                      : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                  } disabled:opacity-40 disabled:cursor-not-allowed`}
+                >
+                  {autoPilotLocked
+                    ? 'A* Auto-Pilot: NEXT WAVE'
+                    : `A* Auto-Pilot ${autoPilotEnabled ? 'ON' : 'OFF'} · ${Math.floor(autoPilotSecondsRemaining / 60)}:${String(autoPilotSecondsRemaining % 60).padStart(2, '0')}`}
+                </button>
+                <button
                   onClick={() => {
-                    setIsPaused(!isPaused);
-                    setGameStatusText(isPaused ? 'Grid Resumed' : 'Grid Paused Manually');
+                    const shouldPause = !isPaused;
+                    setIsPaused(shouldPause);
+                    isManuallyPausedRef.current = shouldPause;
+                    setIsManuallyPaused(shouldPause);
+                    setGameStatusText(shouldPause ? 'Grid Paused Manually' : 'Grid Resumed');
                   }}
                   className="px-3 py-1.5 text-xs font-mono rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
                 >
@@ -581,6 +828,14 @@ export default function App() {
                   ⚠ Simulate Bottleneck
                 </button>
               </div>
+
+              <EyeControlPanel
+                enabled={eyeControlEnabled}
+                disabled={autoPilotEnabled || isPaused || isGameOver}
+                onEnabledChange={setEyeControlEnabled}
+                onMove={handleEyeMove}
+                onFire={handleEyeFire}
+              />
             </div>
 
             {/* Global Survivor Standings Preview Card */}
@@ -640,6 +895,7 @@ export default function App() {
               onRunTestOnly={handleRunTestOnly}
               onRunBenchmark={handleRunBenchmark}
               isCompiling={isCompiling}
+              isDeployBlocked={isManuallyPaused}
               terminalLogs={terminalLogs}
               lastResult={lastResult}
               benchmarkData={benchmarkData}
@@ -648,6 +904,14 @@ export default function App() {
           </div>
         </div>
       </main>
+
+      <footer className="border-t border-slate-800 bg-slate-950 px-4 py-4 text-center font-mono text-xs text-slate-500">
+        <p>
+          System developed by <strong className="font-semibold text-slate-300">Mahdi Islam Chowdhury</strong>
+          {' '} (241-115-150) and <strong className="font-semibold text-slate-300">Syed Arfat Mahi</strong>
+          {' '} (241-115-140) · Metropolitan University, CSE · &copy; 2026
+        </p>
+      </footer>
 
       {/* Modals */}
       <ComplexityModal
@@ -660,13 +924,23 @@ export default function App() {
         onClose={() => setIsWaveModalOpen(false)}
         currentWave={currentWave}
         onSelectChallenge={(ch) => {
+          runGenerationRef.current++;
           if (waveTransitionTimeoutRef.current) {
             clearTimeout(waveTransitionTimeoutRef.current);
             waveTransitionTimeoutRef.current = null;
           }
+          setTransitionFromWave(currentWave);
           setCurrentWave(ch.wave);
+          resetAutoPilotForWave();
           setCurrentChallenge(ch);
+          challengeStartedAtRef.current = performance.now();
+          clearedWaveRef.current = null;
+          isGameOverRef.current = false;
+          setIsGameOver(false);
+          setIsCompiling(false);
           setIsPaused(false);
+          isManuallyPausedRef.current = false;
+          setIsManuallyPaused(false);
           setGameStatusText('Grid Operational');
         }}
       />
@@ -674,12 +948,45 @@ export default function App() {
       <VictoryModal
         isOpen={isVictoryModalOpen}
         score={score}
-        wavesCleared={5}
+        wavesCleared={6}
         patchesDeployed={patchesDeployed}
         onRestart={handleRestartRun}
         onClose={() => setIsVictoryModalOpen(false)}
         onOpenRankings={() => setIsRankingsModalOpen(true)}
       />
+
+      {isGameOver && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-md">
+          <div className="w-full max-w-md rounded-2xl border border-red-500/40 bg-slate-900 p-6 text-center shadow-2xl">
+            <h2 className="text-2xl font-bold text-red-400">GAME OVER</h2>
+            <p className="mt-2 text-sm text-slate-300">The automaton was hit by a threat.</p>
+            <div className="my-5 grid grid-cols-2 gap-3 font-mono">
+              <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
+                <div className="text-xs text-slate-400">SCORE</div>
+                <div className="mt-1 font-bold text-emerald-400">{score.toLocaleString()}</div>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
+                <div className="text-xs text-slate-400">WAVE REACHED</div>
+                <div className="mt-1 font-bold text-slate-100">{currentWave} / 6</div>
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setIsRankingsModalOpen(true)}
+                className="flex-1 rounded-lg bg-slate-800 px-4 py-2.5 text-sm font-semibold text-amber-300 hover:bg-slate-700"
+              >
+                Leaderboard
+              </button>
+              <button
+                onClick={handleRestartRun}
+                className="flex-1 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
+              >
+                Restart Run
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <GlobalSurvivorRankings
         isOpen={isRankingsModalOpen}

@@ -1,3 +1,9 @@
+// =============================================================================
+// Runtime Survivor: Sandboxed Algorithmic Gladiator Arena
+// Authors: Mahdi Islam Chowdhury (241-115-150) and Syed Arfat Mahi (241-115-140)
+// Metropolitan University, Department of Computer Science and Engineering
+// File: src/components/VictoryModal.tsx
+// =============================================================================
 import React from 'react';
 import { Trophy, RotateCcw, CheckCircle, Award } from 'lucide-react';
 
@@ -48,7 +54,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
           <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex flex-col">
             <span className="text-[11px] text-slate-400">Waves Cleared</span>
             <span className="text-base font-bold text-slate-100 font-mono tabular-nums mt-0.5">
-              {wavesCleared} / 5
+              {wavesCleared} / 6
             </span>
           </div>
           <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex flex-col">

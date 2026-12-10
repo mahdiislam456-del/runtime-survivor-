@@ -1,3 +1,9 @@
+// =============================================================================
+// Runtime Survivor: Sandboxed Algorithmic Gladiator Arena
+// Authors: Mahdi Islam Chowdhury (241-115-150) and Syed Arfat Mahi (241-115-140)
+// Metropolitan University, Department of Computer Science and Engineering
+// File: vite.config.ts
+// =============================================================================
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';

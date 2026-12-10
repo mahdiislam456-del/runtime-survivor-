@@ -1,3 +1,9 @@
+// =============================================================================
+// Runtime Survivor: Sandboxed Algorithmic Gladiator Arena
+// Authors: Mahdi Islam Chowdhury (241-115-150) and Syed Arfat Mahi (241-115-140)
+// Metropolitan University, Department of Computer Science and Engineering
+// File: src/data/challenges.ts
+// =============================================================================
 export interface TestCase {
   input: string;
   expected: string;
@@ -703,162 +709,378 @@ if (!found) console.log("NO");
     }
   },
 
-  wave_5_dynamic_programming: {
-    id: "wave_5_dynamic_programming",
+  wave_5_a_star: {
+    id: "wave_5_a_star",
     wave: 5,
-    title: "Matrix Energy Shield Inversion",
-    subtitle: "Climbing Conduit DP Optimization",
-    description: "The boss gladiator is channeling an exponential energy wave. To calibrate the counter-frequency across N shield micro-layers where the shield can absorb 1, 2, or 3 units at a step, find the number of stable calibration configurations modulo 1,000,000,007. Brute force tree recursion O(3^N) detonates the processor. Implement an O(N) Dynamic Programming state transition.",
-    bottleneckReason: "Recursive branching without memoization computes identical sub-problems billions of times.",
-    targetComplexity: "O(N)",
-    unacceptableComplexity: "O(3^N)",
-    targetMs: 30.0,
+    title: "A* Grid Navigation",
+    subtitle: "Heuristic Shortest Path",
+    description: "Navigate a robot through a four-directional grid containing walls. Use A* with Manhattan distance to find the minimum number of steps from S to G, or report -1 when no route exists.",
+    bottleneckReason: "Blindly exploring the entire grid wastes time; A* prioritizes positions that are both close to the start and promising routes to the goal.",
+    targetComplexity: "O(RC log(RC))",
+    unacceptableComplexity: "O((RC)²)",
+    targetMs: 200.0,
     hints: [
-      "Let dp[i] be the number of configurations to reach step i.",
-      "Base cases: dp[0] = 1, dp[1] = 1, dp[2] = 2, dp[3] = 4.",
-      "Transition: dp[i] = (dp[i-1] + dp[i-2] + dp[i-3]) % 1000000007."
+"Treat each non-wall cell as a graph vertex with unit-cost edges to its four neighbors.",
+"Use Manhattan distance |row - goalRow| + |col - goalCol| as an admissible heuristic.",
+"Keep the best known distance for each cell and skip stale priority-queue entries."
     ],
     testCases: [
-      {
-        input: "4",
-        expected: "7",
-        description: "Small layer calibration (N=4 -> 7 combinations)"
-      },
-      {
-        input: "1",
-        expected: "1",
-        description: "Single layer base case"
-      },
-      {
-        input: "10",
-        expected: "274",
-        description: "Medium depth calibration (N=10 -> 274)"
-      },
-      {
-        input: "30",
-        expected: "53798080",
-        description: "Deeper depth verifying modular arithmetic"
-      }
+{
+  input: "3 4\nS...\n.##.\n...G",
+  expected: "5",
+  description: "Shortest route detours around walls"
+},
+{
+  input: "3 3\nS#G\n###\n...",
+  expected: "-1",
+  description: "Goal is unreachable"
+},
+{
+  input: "2 3\nS..\n..G",
+  expected: "3",
+  description: "Open grid with multiple shortest routes"
+},
+{
+  input: "1 5\nS...G",
+  expected: "4",
+  description: "Single-row route"
+}
     ],
     scaleBenchInput: {
-      small: "20",
-      medium: "500",
-      large: "50000"
+small: `20 20\n${Array.from({ length: 20 }, (_, r) => Array.from({ length: 20 }, (_, c) => r === 0 && c === 0 ? "S" : r === 19 && c === 19 ? "G" : ".").join("")).join("\n")}`,
+medium: `80 80\n${Array.from({ length: 80 }, (_, r) => Array.from({ length: 80 }, (_, c) => r === 0 && c === 0 ? "S" : r === 79 && c === 79 ? "G" : ".").join("")).join("\n")}`,
+large: `150 150\n${Array.from({ length: 150 }, (_, r) => Array.from({ length: 150 }, (_, c) => r === 0 && c === 0 ? "S" : r === 149 && c === 149 ? "G" : ".").join("")).join("\n")}`
     },
     templates: {
-      python: `# Python 3 - Dynamic Programming Shield Calibration
-# Input: Single integer N (1 <= N <= 100,000)
-# Output: Number of ways to calibrate modulo 1000000007
-
+python: `# Input: R C followed by R grid rows (S=start, G=goal, #=wall, .=open)
+# Output: minimum number of steps, or -1 if unreachable
+import heapq
 import sys
 
 def solve():
     raw = sys.stdin.read().split()
     if not raw:
-        return
-    n = int(raw[0])
-    MOD = 1000000007
-    
-    if n == 0:
-        print(1)
-        return
-    if n == 1:
-        print(1)
-        return
-    if n == 2:
-        print(2)
-        return
-        
-    a, b, c = 1, 1, 2
-    for _ in range(3, n + 1):
-        next_val = (a + b + c) % MOD
-        a, b, c = b, c, next_val
-        
-    print(c)
+              return
+    rows, cols = map(int, raw[:2])
+    grid = raw[2:2 + rows]
+    start = goal = None
+    for r in range(rows):
+        for c in range(cols):
+            if grid[r][c] == "S":
+                start = (r, c)
+            elif grid[r][c] == "G":
+                goal = (r, c)
 
-if __name__ == '__main__':
+    gr, gc = goal
+    distances = [[float("inf")] * cols for _ in range(rows)]
+    distances[start[0]][start[1]] = 0
+    frontier = [(abs(start[0] - gr) + abs(start[1] - gc), 0, start[0], start[1])]
+    directions = ((1, 0), (-1, 0), (0, 1), (0, -1))
+
+    while frontier:
+        _, distance, r, c = heapq.heappop(frontier)
+        if distance != distances[r][c]:
+            continue
+        if (r, c) == goal:
+            print(distance)
+            return
+        for dr, dc in directions:
+            nr, nc = r + dr, c + dc
+            if 0 <= nr < rows and 0 <= nc < cols and grid[nr][nc] != "#":
+                next_distance = distance + 1
+                if next_distance < distances[nr][nc]:
+                    distances[nr][nc] = next_distance
+                    heuristic = abs(nr - gr) + abs(nc - gc)
+                    heapq.heappush(frontier, (next_distance + heuristic, next_distance, nr, nc))
+    print(-1)
+
+if __name__ == "__main__":
     solve()
 `,
-      javascript: `// JavaScript (Node.js) - DP Shield Calibration
-const fs = require('fs');
-
-function solve() {
-  const input = fs.readFileSync(0, 'utf-8').trim();
-  if (!input) return;
-  const n = parseInt(input, 10);
-  const MOD = 1000000007n;
-  
-  if (n === 0) { console.log("1"); return; }
-  if (n === 1) { console.log("1"); return; }
-  if (n === 2) { console.log("2"); return; }
-  
-  let a = 1n, b = 1n, c = 2n;
-  for (let i = 3; i <= n; i++) {
-    const nextVal = (a + b + c) % MOD;
-    a = b;
-    b = c;
-    c = nextVal;
+javascript: `
+const input = require('fs').readFileSync(0, 'utf-8').trim().split(/\\s+/);
+const rows = Number(input[0]), cols = Number(input[1]);
+const grid = input.slice(2, 2 + rows);
+let start = -1, goal = -1;
+for (let r = 0; r < rows; r++) {
+  for (let c = 0; c < cols; c++) {
+    if (grid[r][c] === 'S') start = r * cols + c;
+    if (grid[r][c] === 'G') goal = r * cols + c;
   }
-  
-  console.log(c.toString());
 }
-
-solve();
+const goalRow = Math.floor(goal / cols), goalCol = goal % cols;
+const distances = Array(rows * cols).fill(Infinity);
+distances[start] = 0;
+const heap = [];
+function push(item) {
+  let i = heap.length;
+  heap.push(item);
+  while (i > 0) {
+    const parent = (i - 1) >> 1;
+    if (heap[parent][0] <= item[0]) break;
+    heap[i] = heap[parent];
+    i = parent;
+  }
+  heap[i] = item;
+}
+function pop() {
+  const first = heap[0], last = heap.pop();
+  if (heap.length) {
+    let i = 0;
+    while (true) {
+let child = i * 2 + 1;
+if (child >= heap.length) break;
+if (child + 1 < heap.length && heap[child + 1][0] < heap[child][0]) child++;
+if (heap[child][0] >= last[0]) break;
+heap[i] = heap[child];
+i = child;
+    }
+    heap[i] = last;
+  }
+  return first;
+}
+push([Math.abs(Math.floor(start / cols) - goalRow) + Math.abs(start % cols - goalCol), 0, start]);
+let answer = -1;
+while (heap.length) {
+  const [, distance, cell] = pop();
+  if (distance !== distances[cell]) continue;
+  if (cell === goal) { answer = distance; break; }
+  const r = Math.floor(cell / cols), c = cell % cols;
+  for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const nr = r + dr, nc = c + dc, next = nr * cols + nc;
+    if (nr < 0 || nr >= rows || nc < 0 || nc >= cols || grid[nr][nc] === '#') continue;
+    const nextDistance = distance + 1;
+    if (nextDistance < distances[next]) {
+distances[next] = nextDistance;
+push([nextDistance + Math.abs(nr - goalRow) + Math.abs(nc - goalCol), nextDistance, next]);
+    }
+  }
+}
+console.log(answer);
 `,
-      cpp: `// C++ - DP Shield Calibration
+cpp: `#include <cstdlib>
 #include <iostream>
-
+#include <queue>
+#include <string>
+#include <tuple>
+#include <vector>
 using namespace std;
 
 int main() {
-    int n;
-    if (!(cin >> n)) return 0;
-    const long long MOD = 1000000007;
-    
-    if(n == 0) { cout << 1 << endl; return 0; }
-    if(n == 1) { cout << 1 << endl; return 0; }
-    if(n == 2) { cout << 2 << endl; return 0; }
-    
-    long long a = 1, b = 1, c = 2;
-    for(int i = 3; i <= n; i++) {
-        long long nextVal = (a + b + c) % MOD;
-        a = b;
-        b = c;
-        c = nextVal;
+    int rows, cols;
+    if (!(cin >> rows >> cols)) return 0;
+    vector<string> grid(rows);
+    for (string& row : grid) cin >> row;
+    int start = -1, goal = -1;
+    for (int r = 0; r < rows; ++r) for (int c = 0; c < cols; ++c) {
+  if (grid[r][c] == 'S') start = r * cols + c;
+  if (grid[r][c] == 'G') goal = r * cols + c;
     }
-    
-    cout << c << endl;
-    return 0;
+    int gr = goal / cols, gc = goal % cols;
+    const int INF = 1e9;
+    vector<int> distance(rows * cols, INF);
+    using State = tuple<int, int, int>;
+    priority_queue<State, vector<State>, greater<State>> frontier;
+    distance[start] = 0;
+    frontier.emplace(abs(start / cols - gr) + abs(start % cols - gc), 0, start);
+    const int dr[] = {1, -1, 0, 0}, dc[] = {0, 0, 1, -1};
+    while (!frontier.empty()) {
+  auto [priority, current, cell] = frontier.top();
+  frontier.pop();
+  if (current != distance[cell]) continue;
+  if (cell == goal) { cout << current << '\\n'; return 0; }
+  int r = cell / cols, c = cell % cols;
+  for (int i = 0; i < 4; ++i) {
+      int nr = r + dr[i], nc = c + dc[i];
+      if (nr < 0 || nr >= rows || nc < 0 || nc >= cols || grid[nr][nc] == '#') continue;
+      int next = nr * cols + nc, nextDistance = current + 1;
+      if (nextDistance < distance[next]) {
+          distance[next] = nextDistance;
+          frontier.emplace(nextDistance + abs(nr - gr) + abs(nc - gc), nextDistance, next);
+      }
+  }
+    }
+    cout << -1 << '\\n';
 }
 `
     },
     referenceSolutions: {
-      python: `import sys
-n = int(sys.stdin.read().strip())
-MOD = 1000000007
-if n == 0: print(1)
-elif n == 1: print(1)
-elif n == 2: print(2)
-else:
-    a, b, c = 1, 1, 2
-    for _ in range(3, n + 1):
-        a, b, c = b, c, (a + b + c) % MOD
-    print(c)
+python: `import heapq
+import sys
+
+raw = sys.stdin.read().split()
+if raw:
+    rows, cols = map(int, raw[:2])
+    grid = raw[2:2 + rows]
+    start = goal = None
+    for r in range(rows):
+        for c in range(cols):
+            if grid[r][c] == "S": start = (r, c)
+            if grid[r][c] == "G": goal = (r, c)
+    gr, gc = goal
+    dist = [[float("inf")] * cols for _ in range(rows)]
+    dist[start[0]][start[1]] = 0
+    heap = [(abs(start[0] - gr) + abs(start[1] - gc), 0, *start)]
+    while heap:
+        _, d, r, c = heapq.heappop(heap)
+        if d != dist[r][c]: continue
+        if (r, c) == goal:
+            print(d)
+            break
+        for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nr, nc = r + dr, c + dc
+            if 0 <= nr < rows and 0 <= nc < cols and grid[nr][nc] != "#" and d + 1 < dist[nr][nc]:
+                dist[nr][nc] = d + 1
+                heapq.heappush(heap, (d + 1 + abs(nr - gr) + abs(nc - gc), d + 1, nr, nc))
+    else:
+        print(-1)
 `,
-      javascript: `const fs = require('fs');
-const n = parseInt(fs.readFileSync(0, 'utf-8').trim(), 10);
-const MOD = 1000000007n;
-if (n === 0) console.log("1");
-else if (n === 1) console.log("1");
-else if (n === 2) console.log("2");
-else {
-  let a = 1n, b = 1n, c = 2n;
-  for (let i = 3; i <= n; i++) {
-    const nextVal = (a + b + c) % MOD;
-    a = b; b = c; c = nextVal;
-  }
-  console.log(c.toString());
+javascript: `const input = require('fs').readFileSync(0, 'utf-8').trim().split(/\\s+/);
+const rows = Number(input[0]), cols = Number(input[1]), grid = input.slice(2, 2 + rows);
+let start = -1, goal = -1;
+for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+  if (grid[r][c] === 'S') start = r * cols + c;
+  if (grid[r][c] === 'G') goal = r * cols + c;
 }
+const gr = Math.floor(goal / cols), gc = goal % cols, dist = Array(rows * cols).fill(Infinity), heap = [];
+dist[start] = 0;
+function push(x) { let i = heap.length; heap.push(x); while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= x[0]) break; heap[i] = heap[p]; i = p; } heap[i] = x; }
+function pop() { const x = heap[0], last = heap.pop(); if (heap.length) { let i = 0; while (i * 2 + 1 < heap.length) { let c = i * 2 + 1; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= last[0]) break; heap[i] = heap[c]; i = c; } heap[i] = last; } return x; }
+push([Math.abs(Math.floor(start / cols) - gr) + Math.abs(start % cols - gc), 0, start]);
+let answer = -1;
+while (heap.length) {
+  const [, d, cell] = pop();
+  if (d !== dist[cell]) continue;
+  if (cell === goal) { answer = d; break; }
+  const r = Math.floor(cell / cols), c = cell % cols;
+  for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const nr = r + dr, nc = c + dc, next = nr * cols + nc;
+    if (nr < 0 || nr >= rows || nc < 0 || nc >= cols || grid[nr][nc] === '#') continue;
+    if (d + 1 < dist[next]) { dist[next] = d + 1; push([d + 1 + Math.abs(nr - gr) + Math.abs(nc - gc), d + 1, next]); }
+  }
+}
+console.log(answer);
+`
+    }
+  },
+
+  wave_6_minimax: {
+    id: "wave_6_minimax",
+    wave: 6,
+    title: "Minimax Game-Tree Evaluation",
+    subtitle: "Adversarial Decision Search",
+    description: "Evaluate a complete binary game tree. The first player maximizes the score, players alternate turns at each level, and the final-level values are listed left-to-right. Implement minimax and print the value the first player can guarantee.",
+    bottleneckReason: "Choosing a move by looking only at immediate outcomes ignores the opponent's best response and can lead to a losing strategy.",
+    targetComplexity: "O(2^D)",
+    unacceptableComplexity: "O(4^D)",
+    targetMs: 200.0,
+    hints: [
+"The root is a maximizing node; the next level minimizes, then the roles alternate.",
+"At a leaf, return its supplied score.",
+"Each internal node returns the maximum or minimum of its two child results."
+    ],
+    testCases: [
+{
+  input: "2\n3 5 2 9",
+  expected: "3",
+  description: "Two rounds with alternating players"
+},
+{
+  input: "1\n-7 4",
+  expected: "4",
+  description: "Single opponent response"
+},
+{
+  input: "0\n-8",
+  expected: "-8",
+  description: "Root is already a terminal state"
+},
+{
+  input: "3\n3 5 6 9 1 2 0 -1",
+  expected: "5",
+  description: "Three levels of adversarial choices"
+}
+    ],
+    scaleBenchInput: {
+small: `8\n${Array.from({ length: 2 ** 8 }, (_, i) => (i * 37) % 2001 - 1000).join(" ")}`,
+medium: `12\n${Array.from({ length: 2 ** 12 }, (_, i) => (i * 37) % 2001 - 1000).join(" ")}`,
+large: `15\n${Array.from({ length: 2 ** 15 }, (_, i) => (i * 37) % 2001 - 1000).join(" ")}`
+    },
+    templates: {
+python: `# Input: depth D (0 <= D <= 20), then 2^D leaf scores left-to-right
+# Output: minimax value (the root is the maximizing player)
+import sys
+
+def solve():
+    raw = list(map(int, sys.stdin.buffer.read().split()))
+    if not raw:
+        return
+    depth = raw[0]
+    scores = raw[1:]
+
+    def minimax(level, node):
+        if level == depth:
+            return scores[node]
+        left = minimax(level + 1, node * 2)
+        right = minimax(level + 1, node * 2 + 1)
+        return max(left, right) if level % 2 == 0 else min(left, right)
+
+    print(minimax(0, 0))
+
+if __name__ == "__main__":
+    solve()
+`,
+javascript: `const input = require('fs').readFileSync(0, 'utf-8').trim().split(/\\s+/).map(Number);
+const depth = input[0], scores = input.slice(1);
+function minimax(level, node) {
+  if (level === depth) return scores[node];
+  const left = minimax(level + 1, node * 2);
+  const right = minimax(level + 1, node * 2 + 1);
+  return level % 2 === 0 ? Math.max(left, right) : Math.min(left, right);
+}
+console.log(minimax(0, 0));
+`,
+cpp: `#include <algorithm>
+#include <iostream>
+#include <vector>
+using namespace std;
+
+long long minimax(const vector<long long>& scores, int depth, int level, int node) {
+    if (level == depth) return scores[node];
+    long long left = minimax(scores, depth, level + 1, node * 2);
+    long long right = minimax(scores, depth, level + 1, node * 2 + 1);
+    return level % 2 == 0 ? max(left, right) : min(left, right);
+}
+
+int main() {
+    int depth;
+    if (!(cin >> depth)) return 0;
+    vector<long long> scores(1 << depth);
+    for (long long& score : scores) cin >> score;
+    cout << minimax(scores, depth, 0, 0) << '\\n';
+}
+`
+    },
+    referenceSolutions: {
+python: `import sys
+raw = list(map(int, sys.stdin.buffer.read().split()))
+if raw:
+    depth, scores = raw[0], raw[1:]
+    def minimax(level, node):
+        if level == depth: return scores[node]
+        left = minimax(level + 1, node * 2)
+        right = minimax(level + 1, node * 2 + 1)
+        return max(left, right) if level % 2 == 0 else min(left, right)
+    print(minimax(0, 0))
+`,
+javascript: `const input = require('fs').readFileSync(0, 'utf-8').trim().split(/\\s+/).map(Number);
+const depth = input[0], scores = input.slice(1);
+function minimax(level, node) {
+  if (level === depth) return scores[node];
+  const left = minimax(level + 1, node * 2), right = minimax(level + 1, node * 2 + 1);
+  return level % 2 === 0 ? Math.max(left, right) : Math.min(left, right);
+}
+console.log(minimax(0, 0));
 `
     }
   }
